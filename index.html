@@ -1,62 +1,107 @@
-<!-- Gemini API로 교원 임용지원서를 평가하는 단일 파일 웹 앱 -->
+<!-- Gemini API로 교원 임용지원서를 다중 평가하는 단일 파일 웹 앱 (업로드 · 비식별 · 일괄 채점) -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gemini 임용지원서 AI 평가 보조기</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
 <body class="bg-slate-100 text-slate-800">
 
-<header class="bg-slate-900 text-white">
-  <div class="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center gap-3">
+<header class="bg-slate-900 text-white sticky top-0 z-20">
+  <div class="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
     <h1 class="text-lg font-bold mr-auto">Gemini 임용지원서 AI 평가 보조기</h1>
     <input id="apiKey" type="password" placeholder="Google Gemini API Key"
-           class="w-64 px-3 py-1.5 rounded bg-slate-800 border border-slate-700 text-sm placeholder-slate-500 focus:outline-none focus:border-indigo-400">
+           class="w-60 px-3 py-1.5 rounded bg-slate-800 border border-slate-700 text-sm placeholder-slate-500 focus:outline-none focus:border-indigo-400">
     <button id="saveKey" class="px-3 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-sm font-medium">키 저장</button>
-    <span id="keyStatus" class="text-xs text-slate-400"></span>
-    <button id="sample" class="px-3 py-1.5 rounded border border-slate-600 hover:bg-slate-800 text-sm">샘플 데이터 채우기</button>
+    <span id="keyStatus" class="text-xs"></span>
+    <button id="sample" class="px-3 py-1.5 rounded border border-slate-600 hover:bg-slate-800 text-sm">샘플 3명 채우기</button>
   </div>
 </header>
 
-<main class="max-w-7xl mx-auto px-4 py-6 grid lg:grid-cols-2 gap-6">
+<main class="max-w-[1600px] mx-auto px-4 py-5 grid lg:grid-cols-2 gap-5">
 
-  <!-- 입력 -->
+  <!-- ============ 좌: 입력 ============ -->
   <section class="space-y-4">
-    <div class="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
-      <h2 class="font-semibold text-slate-900">지원자 정보</h2>
-      <div class="grid grid-cols-2 gap-3">
-        <input id="name" placeholder="지원자 이름" class="px-3 py-2 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500">
-        <input id="no" placeholder="지원자 번호" class="px-3 py-2 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500">
-      </div>
-    </div>
 
+    <!-- 평가 기준 -->
     <div class="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
       <div class="flex items-center gap-3">
-        <h2 class="font-semibold text-slate-900 mr-auto">평가 기준</h2>
+        <h2 class="font-semibold text-slate-900 mr-auto">평가 기준 <span class="text-xs font-normal text-slate-500">(전체 지원자 공통)</span></h2>
         <label class="text-sm text-slate-600">항목별 만점</label>
         <input id="maxScore" type="number" min="1" max="100" value="5" class="w-20 px-2 py-1 rounded border border-slate-300 text-sm">
       </div>
-      <textarea id="criteria" rows="6" placeholder="1. 교직관 및 인성&#10;2. 전공 전문성&#10;3. 수업 및 학생 지도 능력&#10;4. 문제 해결력"
+      <textarea id="criteria" rows="4" placeholder="1. 교직관 및 인성&#10;2. 전공 전문성&#10;3. 수업 및 학생 지도 능력&#10;4. 문제 해결력"
                 class="w-full px-3 py-2 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"></textarea>
     </div>
 
+    <!-- ① 업로드 -->
     <div class="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
-      <h2 class="font-semibold text-slate-900">지원서 내용</h2>
-      <textarea id="doc" rows="16" placeholder="자기소개서 및 제출 서류 텍스트를 붙여넣으세요."
-                class="w-full px-3 py-2 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"></textarea>
-      <p class="text-xs text-slate-500">* 입력된 지원서 데이터는 외부 서버에 저장되지 않고 브라우저 내에서만 처리됩니다.</p>
+      <h2 class="font-semibold text-slate-900">① 지원서 업로드 <span class="text-xs font-normal text-slate-500">— 파일 1개 = 지원자 1명</span></h2>
+      <label id="drop" class="block border-2 border-dashed border-slate-300 rounded-lg p-5 text-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/40 transition">
+        <input id="file" type="file" multiple accept=".pdf,.docx,.hwpx,.txt,.md" class="hidden">
+        <p class="text-sm font-medium text-slate-700">파일 여러 개를 한 번에 끌어다 놓으세요</p>
+        <p class="text-xs text-slate-500 mt-1">PDF · DOCX · HWPX · TXT</p>
+      </label>
+      <p class="text-xs text-slate-500">한 지원자의 서류가 여러 파일이면 미리 하나로 합쳐서 올리세요. <span class="font-mono">.hwp</span>(구형)는 PDF 또는 <span class="font-mono">.hwpx</span>로 저장 후 업로드.</p>
+
+      <div id="list" class="space-y-1.5"></div>
+
+      <div id="listActions" class="hidden flex items-center gap-2 pt-1">
+        <span id="listSummary" class="text-xs text-slate-600 mr-auto"></span>
+        <button id="clearAll" class="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-50 text-xs">전체 비우기</button>
+      </div>
     </div>
 
-    <button id="run" class="w-full py-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-400 text-white font-semibold">
-      AI 평가 실행
-    </button>
+    <!-- ② 비식별 -->
+    <div class="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
+      <div class="flex items-center gap-2">
+        <h2 class="font-semibold text-slate-900 mr-auto">② 개인정보 비식별 처리 <span class="text-xs font-normal text-slate-500">(전체 적용)</span></h2>
+        <button id="remask" class="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-50 text-xs">전원 다시 마스킹</button>
+      </div>
+      <div id="rules" class="flex flex-wrap gap-x-4 gap-y-2 text-sm"></div>
+      <div id="maskInfo" class="text-xs text-slate-500">파일을 올리면 지원자별로 자동 마스킹합니다.</div>
+    </div>
+
+    <!-- ③ 전송본 -->
+    <div class="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
+      <div class="flex items-center gap-2">
+        <h2 class="font-semibold text-slate-900 mr-auto">③ 전송될 본문 — <span id="curName" class="text-indigo-700">선택된 지원자 없음</span></h2>
+        <span id="charCount" class="text-xs text-slate-500"></span>
+      </div>
+      <textarea id="doc" rows="12" placeholder="위 목록에서 지원자를 선택하면 전송될 본문이 여기 표시됩니다. 직접 수정할 수 있습니다."
+                class="w-full px-3 py-2 rounded border border-slate-300 text-sm font-mono leading-relaxed focus:outline-none focus:border-indigo-500"></textarea>
+      <div id="residual" class="hidden text-xs rounded p-2 bg-rose-50 border border-rose-200 text-rose-800"></div>
+      <div class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded p-3 space-y-1">
+        <p class="font-semibold text-slate-800">개인정보 처리 안내</p>
+        <p>· 업로드한 파일은 <b>서버에 올라가지 않고</b> 브라우저 메모리에서만 텍스트로 변환됩니다.</p>
+        <p>· 평가를 위해 <b>지원자별 마스킹 본문만</b> Google Gemini API로 전송됩니다. 원본 파일·마스킹 전 텍스트·지원자 이름은 전송되지 않습니다.</p>
+        <p>· 전송 내용은 Google의 API 정책에 따라 처리되므로, 일괄 실행 전 <b>잔존 경고가 뜬 지원자</b>는 반드시 본문을 열어 확인하십시오.</p>
+        <p>· API 키만 이 브라우저의 localStorage에 저장되며, 지원서 내용은 어디에도 저장되지 않습니다(새로고침 시 소멸).</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3">
+      <button id="runOne" class="py-3 rounded-lg border-2 border-indigo-600 text-indigo-700 hover:bg-indigo-50 disabled:opacity-40 font-semibold">선택 1명 평가</button>
+      <button id="runAll" class="py-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-400 text-white font-semibold">전체 일괄 평가</button>
+    </div>
     <p id="warn" class="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded p-2 hidden"></p>
   </section>
 
-  <!-- 결과 -->
-  <section>
-    <div class="bg-white rounded-lg border border-slate-200 p-4 min-h-[300px]">
+  <!-- ============ 우: 결과 ============ -->
+  <section class="space-y-4">
+    <div id="compareBox" class="hidden bg-white rounded-lg border border-slate-200 p-4">
+      <div class="flex items-center mb-3">
+        <h2 class="font-semibold text-slate-900 mr-auto">종합 비교표</h2>
+        <button id="copyCsv" class="px-3 py-1.5 rounded border border-slate-300 hover:bg-slate-50 text-sm">표 복사 (CSV)</button>
+      </div>
+      <div id="compare" class="overflow-x-auto"></div>
+    </div>
+
+    <div class="bg-white rounded-lg border border-slate-200 p-4 min-h-[320px]">
       <div class="flex items-center mb-4">
-        <h2 class="font-semibold text-slate-900 mr-auto">평가 결과 리포트</h2>
+        <h2 class="font-semibold text-slate-900 mr-auto">개별 평가 리포트</h2>
         <button id="copy" class="px-3 py-1.5 rounded border border-slate-300 hover:bg-slate-50 text-sm hidden">결과 복사하기</button>
       </div>
       <div id="out" class="text-sm text-slate-500">평가를 실행하면 결과가 여기에 표시됩니다.</div>
@@ -68,53 +113,291 @@
 <script>
 const MODEL = 'gemini-3.5-flash-lite';
 const $ = id => document.getElementById(id);
-let lastReport = '';
 
-// API 키
+let applicants = [];   // {id, name, file, raw, doc, result, status, error}
+let currentId = null;
+let seq = 0;
+let busy = false;
+
+/* ---------- API 키 ---------- */
 $('apiKey').value = localStorage.getItem('geminiKey') || '';
 showKeyStatus();
-$('saveKey').onclick = () => {
-  localStorage.setItem('geminiKey', $('apiKey').value.trim());
-  showKeyStatus();
-};
+$('saveKey').onclick = () => { localStorage.setItem('geminiKey', $('apiKey').value.trim()); showKeyStatus(); };
 function showKeyStatus() {
   const ok = !!$('apiKey').value.trim();
   $('keyStatus').textContent = ok ? '● 키 설정됨' : '● 키 미설정';
   $('keyStatus').className = 'text-xs ' + (ok ? 'text-emerald-400' : 'text-rose-400');
 }
 
-$('sample').onclick = () => {
-  $('name').value = '김유한';
-  $('no').value = '2026-041';
-  $('criteria').value = '1. 교직관 및 인성\n2. 전공 전문성\n3. 수업 및 학생 지도 능력\n4. 문제 해결력';
-  $('doc').value = `[자기소개서]
-저는 학생 한 명 한 명의 성장 속도가 다르다는 전제에서 수업을 설계해 왔습니다. 사범대학 재학 중 3년간 지역아동센터에서 수학 학습 부진 학생을 지도하며, 진단 평가 후 개별 학습 계획을 세우는 방식을 익혔습니다. 담당 학생 12명 중 9명이 한 학기 만에 단원평가 성적이 20점 이상 올랐습니다.
+/* ---------- 마스킹 규칙 ---------- */
+// 순서 중요: 주민등록번호를 전화번호보다 먼저 지운다.
+const RULES = [
+  {id:'rrn',   label:'주민등록번호', tag:'[주민등록번호]', re:/\d{6}\s*[-–—]\s*[1-8]\d{6}/g},
+  {id:'email', label:'이메일',       tag:'[이메일]',       re:/[\w.+-]+@[\w-]+\.[\w.-]+/g},
+  {id:'phone', label:'전화번호',     tag:'[연락처]',       re:/\b0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}\b/g},
+  {id:'birth', label:'생년월일',     tag:'[생년월일]',     re:/\b(19|20)\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*일?/g},
+  {id:'addr',  label:'주소',         tag:'[주소]',
+   re:/[가-힣]{2,4}(?:특별시|광역시|특별자치시|특별자치도|[도])\s+[^\n]{0,40}?(?:\d+(?:-\d+)?(?:번지|호)?|[가-힣]+(?:로|길)\s*\d+[^\n]{0,15})/g},
+  {id:'name',  label:'지원자 이름',  tag:'[지원자]',       re:null},
+];
+const RISKY = ['rrn','email','phone'];
 
-[전공 및 연구]
-수학교육 전공으로 학사·석사를 마쳤고, 석사 논문 주제는 '중학교 함수 단원에서의 오개념 유형 분석'입니다. 학회지에 1편을 게재했으며, GeoGebra를 활용한 시각화 자료를 직접 제작해 수업에 적용했습니다.
+$('rules').innerHTML = RULES.map(r => `
+  <label class="flex items-center gap-1.5 cursor-pointer">
+    <input type="checkbox" data-rule="${r.id}" checked class="rounded border-slate-400 text-indigo-600 focus:ring-indigo-500">
+    <span>${r.label}</span>
+  </label>`).join('');
+$('rules').addEventListener('change', maskAll);
+$('remask').onclick = maskAll;
 
-[교육 실습 및 경력]
-2024년 3월~2025년 2월 ○○중학교 기간제 교사로 근무하며 2학년 수학을 담당했습니다. 학급 담임을 맡아 학교폭력 사안 1건을 담당 부장과 협의해 처리한 경험이 있습니다.
+function ruleOn(id) { return $('rules').querySelector(`[data-rule="${id}"]`).checked; }
 
-[지원 동기]
-공교육 안에서 수학을 포기하는 학생을 줄이는 것이 제 목표입니다.`;
+function nameRegex(name) {
+  const n = (name || '').trim();
+  if (n.length < 2 || n.length > 12) return null;
+  return new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+}
+
+function maskOne(a) {
+  let text = a.raw || '';
+  for (const r of RULES) {
+    if (!ruleOn(r.id)) continue;
+    const re = r.id === 'name' ? nameRegex(a.name) : r.re;
+    if (!re) continue;
+    re.lastIndex = 0;
+    text = text.replace(re, r.tag);
+  }
+  a.doc = text;
+}
+
+function maskAll() {
+  if (!applicants.length) return;
+  applicants.forEach(maskOne);
+  $('maskInfo').innerHTML = `지원자 ${applicants.length}명 본문을 규칙에 따라 다시 치환했습니다. <b>③ 본문에서 수동 수정한 내용은 덮어써집니다.</b>`;
+  renderList();
+  if (currentId) select(currentId);
+}
+
+// 위험 항목이 본문에 남아 있는지
+function residual(text) {
+  return RULES.filter(r => r.re && RISKY.includes(r.id))
+              .filter(r => { r.re.lastIndex = 0; return r.re.test(text); })
+              .map(r => r.label);
+}
+
+/* ---------- 지원자 목록 ---------- */
+const BADGE = {
+  pending: ['대기', 'bg-slate-100 text-slate-600'],
+  running: ['평가 중', 'bg-indigo-100 text-indigo-700'],
+  done:    ['완료', 'bg-emerald-100 text-emerald-700'],
+  error:   ['실패', 'bg-rose-100 text-rose-700'],
 };
 
-$('run').onclick = async () => {
-  const key = $('apiKey').value.trim();
-  const criteria = $('criteria').value.trim();
-  const doc = $('doc').value.trim();
+function renderList() {
+  $('listActions').classList.toggle('hidden', !applicants.length);
+  const done = applicants.filter(a => a.status === 'done').length;
+  const risky = applicants.filter(a => residual(a.doc || '').length).length;
+  $('listSummary').innerHTML = `총 ${applicants.length}명 · 완료 ${done}명` +
+    (risky ? ` · <span class="text-rose-600 font-semibold">개인정보 잔존 ${risky}명</span>` : '');
 
-  if (!key) return warn('API Key를 입력하고 저장해 주세요. 키가 없으면 분석을 실행할 수 없습니다.');
-  if (!criteria) return warn('평가 기준을 입력해 주세요.');
-  if (!doc) return warn('지원서 내용을 입력해 주세요.');
+  $('list').innerHTML = applicants.map(a => {
+    const [txt, cls] = BADGE[a.status];
+    const left = residual(a.doc || '');
+    const score = a.result ? totalOf(a.result) : null;
+    return `<div data-id="${a.id}" class="applicant flex items-center gap-2 px-2.5 py-2 rounded border cursor-pointer ${a.id === currentId ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}">
+      <input data-name="${a.id}" value="${esc(a.name)}" class="w-28 px-2 py-1 rounded border border-slate-300 text-xs font-medium bg-white">
+      <span class="text-xs text-slate-500 truncate flex-1" title="${esc(a.file)}">${esc(a.file)}</span>
+      ${left.length ? `<span class="text-[11px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold" title="${left.join(', ')} 잔존">⚠ 잔존</span>` : ''}
+      ${score !== null ? `<span class="text-xs font-bold text-indigo-700">${score.t}/${score.m}</span>` : ''}
+      <span class="text-[11px] px-1.5 py-0.5 rounded ${cls}">${txt}</span>
+      <button data-del="${a.id}" class="text-slate-400 hover:text-rose-600 text-sm px-1" title="제거">✕</button>
+    </div>`;
+  }).join('');
+}
+
+$('list').addEventListener('click', e => {
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    applicants = applicants.filter(a => a.id !== del.dataset.del);
+    if (currentId === del.dataset.del) { currentId = null; $('doc').value = ''; $('curName').textContent = '선택된 지원자 없음'; }
+    renderList(); renderCompare();
+    return;
+  }
+  if (e.target.matches('[data-name]')) return;
+  const row = e.target.closest('.applicant');
+  if (row) select(row.dataset.id);
+});
+
+$('list').addEventListener('change', e => {
+  if (!e.target.matches('[data-name]')) return;
+  const a = applicants.find(x => x.id === e.target.dataset.name);
+  a.name = e.target.value.trim();
+  maskOne(a);
+  renderList();
+  if (currentId === a.id) select(a.id);
+});
+
+$('clearAll').onclick = () => {
+  if (!confirm('업로드한 지원자와 평가 결과를 모두 지웁니다. 계속할까요?')) return;
+  applicants = []; currentId = null;
+  $('doc').value = ''; $('curName').textContent = '선택된 지원자 없음';
+  $('out').innerHTML = '<p class="text-slate-500">평가를 실행하면 결과가 여기에 표시됩니다.</p>';
+  $('copy').classList.add('hidden');
+  renderList(); renderCompare(); updateDoc();
+};
+
+function select(id) {
+  currentId = id;
+  const a = applicants.find(x => x.id === id);
+  $('curName').textContent = a.name || a.file;
+  $('doc').value = a.doc || '';
+  updateDoc();
+  renderList();
+  if (a.result) renderReport(a); else if (a.error) showError(a.error);
+}
+
+$('doc').addEventListener('input', () => {
+  const a = applicants.find(x => x.id === currentId);
+  if (a) a.doc = $('doc').value;
+  updateDoc();
+  renderList();
+});
+
+function updateDoc() {
+  const t = $('doc').value;
+  $('charCount').textContent = t ? `${t.length.toLocaleString()}자` : '';
+  const left = residual(t);
+  $('residual').classList.toggle('hidden', !left.length);
+  if (left.length) $('residual').innerHTML = `⚠ 본문에 <b>${left.join(', ')}</b> 형태의 문자열이 남아 있습니다. 직접 지운 뒤 실행하세요.`;
+}
+
+/* ---------- 파일 추출 ---------- */
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+$('file').onchange = e => { handleFiles([...e.target.files]); e.target.value = ''; };
+$('drop').addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('border-indigo-500','bg-indigo-50'); });
+$('drop').addEventListener('dragleave', () => $('drop').classList.remove('border-indigo-500','bg-indigo-50'));
+$('drop').addEventListener('drop', e => {
+  e.preventDefault();
+  $('drop').classList.remove('border-indigo-500','bg-indigo-50');
+  handleFiles([...e.dataTransfer.files]);
+});
+
+async function handleFiles(files) {
+  for (const f of files) {
+    const a = {
+      id: 'a' + (++seq),
+      name: f.name.replace(/\.[^.]+$/, '').slice(0, 12),
+      file: f.name, raw: '', doc: '', result: null, error: '', status: 'pending'
+    };
+    applicants.push(a);
+    renderList();
+    try {
+      a.raw = (await extract(f)).trim();
+      if (!a.raw) throw new Error('텍스트 없음 (스캔 이미지 PDF일 수 있음)');
+      maskOne(a);
+    } catch (err) {
+      a.status = 'error';
+      a.error = `${f.name}: ${err.message}`;
+    }
+    renderList();
+  }
+  const first = applicants.find(a => a.raw);
+  if (first && !currentId) select(first.id);
+  $('maskInfo').innerHTML = `지원자 ${applicants.length}명 · 자동 마스킹 완료. <b>목록에서 지원자를 눌러 본문을 확인</b>하세요.`;
+}
+
+async function extract(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (ext === 'hwp') throw new Error('.hwp는 지원 불가 — PDF 또는 .hwpx로 저장 후 업로드');
+  if (ext === 'pdf') return extractPdf(await file.arrayBuffer());
+  if (ext === 'docx') return (await mammoth.extractRawText({arrayBuffer: await file.arrayBuffer()})).value;
+  if (ext === 'hwpx') return extractHwpx(await file.arrayBuffer());
+  return await file.text();
+}
+
+async function extractPdf(buf) {
+  const pdf = await pdfjsLib.getDocument({data: buf}).promise;
+  const pages = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const tc = await (await pdf.getPage(i)).getTextContent();
+    // ponytail: 줄바꿈은 hasEOL 플래그로만 판단 — 좌표 기반 재구성은 과함
+    pages.push(tc.items.map(it => it.str + (it.hasEOL ? '\n' : '')).join(''));
+  }
+  return pages.join('\n\n');
+}
+
+async function extractHwpx(buf) {
+  const zip = await JSZip.loadAsync(buf);
+  const names = Object.keys(zip.files).filter(n => /Contents\/section\d*\.xml$/i.test(n)).sort();
+  if (!names.length) throw new Error('HWPX 본문(section.xml)을 찾지 못했습니다.');
+  const parts = [];
+  for (const n of names) {
+    const xml = await zip.file(n).async('string');
+    parts.push(xml.replace(/<\/hp:p>/g, '\n').replace(/<[^>]+>/g, ''));
+  }
+  const ta = document.createElement('textarea');
+  ta.innerHTML = parts.join('\n');
+  return ta.value.replace(/\n{3,}/g, '\n\n');
+}
+
+/* ---------- 평가 실행 ---------- */
+$('runOne').onclick = () => {
+  const a = applicants.find(x => x.id === currentId);
+  if (!a) return warn('평가할 지원자를 목록에서 선택하세요.');
+  runBatch([a]);
+};
+$('runAll').onclick = () => {
+  const targets = applicants.filter(a => (a.doc || '').trim());
+  if (!targets.length) return warn('평가할 지원자가 없습니다. 파일을 업로드하세요.');
+  runBatch(targets);
+};
+
+async function runBatch(targets) {
+  if (busy) return;
+  if (!$('apiKey').value.trim()) return warn('API Key를 입력하고 저장해 주세요.');
+  if (!$('criteria').value.trim()) return warn('평가 기준을 입력해 주세요.');
+
+  const risky = targets.filter(a => residual(a.doc).length);
+  if (risky.length && !confirm(
+      `개인정보 패턴이 남아 있는 지원자 ${risky.length}명이 있습니다.\n\n` +
+      risky.map(a => `· ${a.name}: ${residual(a.doc).join(', ')}`).join('\n') +
+      `\n\n이대로 Google Gemini로 전송하시겠습니까?`)) return;
   warn('');
 
+  busy = true;
+  $('runAll').disabled = $('runOne').disabled = true;
+  // ponytail: 무료 티어 분당 요청 제한을 피하려 순차 호출 — 느리면 동시 실행으로 바꿀 것
+  for (let i = 0; i < targets.length; i++) {
+    const a = targets[i];
+    $('runAll').textContent = `평가 중… ${i + 1}/${targets.length}`;
+    a.status = 'running'; a.error = ''; renderList();
+    if (a.id === currentId) $('out').innerHTML = spinner(a.name);
+    try {
+      a.result = await evaluate(a.doc);
+      a.status = 'done';
+    } catch (e) {
+      a.status = 'error'; a.error = e.message; a.result = null;
+      if (a.id === currentId) showError(e.message);
+    }
+    renderList(); renderCompare();
+    if (a.id === currentId && a.result) renderReport(a);
+  }
+  // 개별 리포트가 아직 없으면 첫 완료자를 보여준다
+  const firstDone = targets.find(a => a.result);
+  if (firstDone && !applicants.find(x => x.id === currentId)?.result) select(firstDone.id);
+
+  $('runAll').textContent = '전체 일괄 평가';
+  $('runAll').disabled = $('runOne').disabled = false;
+  busy = false;
+}
+
+async function evaluate(doc) {
   const max = parseInt($('maxScore').value, 10) || 5;
   const prompt = `너는 엄격하고 공정한 교원 임용 심사위원이다. 아래 제시된 지원자의 지원서 내용을 바탕으로 평가 기준에 따라 상세히 분석하라.
 
 [평가 기준]
-${criteria}
+${$('criteria').value.trim()}
 
 [지원서 내용]
 ${doc}
@@ -129,43 +412,46 @@ ${doc}
   "summary": "종합 심사 소견"
 }`;
 
-  $('run').disabled = true;
-  $('copy').classList.add('hidden');
-  $('out').innerHTML = `<div class="flex items-center gap-3 text-slate-600 py-10 justify-center">
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent($('apiKey').value.trim())}`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      contents: [{parts: [{text: prompt}]}],
+      generationConfig: {temperature: 0.3, responseMimeType: 'application/json'}
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) throw new Error('응답 본문이 비어 있습니다. (안전 필터 차단 또는 응답 중단)');
+  return JSON.parse(text.replace(/^```(?:json)?|```$/g, '').trim());
+}
+
+/* ---------- 결과 렌더 ---------- */
+function totalOf(r) {
+  const max = parseInt($('maxScore').value, 10) || 5;
+  const s = r.scores || [];
+  return {t: s.reduce((n, x) => n + (Number(x.score) || 0), 0),
+          m: s.reduce((n, x) => n + (Number(x.maxScore) || max), 0)};
+}
+
+function spinner(name) {
+  return `<div class="flex items-center gap-3 text-slate-600 py-10 justify-center">
     <span class="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></span>
-    AI가 지원서를 분석하고 있습니다...</div>`;
+    ${esc(name)} 지원서를 분석하고 있습니다...</div>`;
+}
+function showError(msg) {
+  $('out').innerHTML = `<div class="text-rose-700 bg-rose-50 border border-rose-200 rounded p-3 text-sm">오류: ${esc(msg)}</div>`;
+  $('copy').classList.add('hidden');
+}
 
-  try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(key)}`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        contents: [{parts: [{text: prompt}]}],
-        generationConfig: {temperature: 0.3, responseMimeType: 'application/json'}
-      })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) throw new Error('응답 본문이 비어 있습니다. (안전 필터 차단 또는 응답 중단)');
-    render(JSON.parse(text.replace(/^```(?:json)?|```$/g, '').trim()), max);
-  } catch (e) {
-    $('out').innerHTML = `<div class="text-rose-700 bg-rose-50 border border-rose-200 rounded p-3 text-sm">
-      오류: ${esc(e.message)}</div>`;
-  } finally {
-    $('run').disabled = false;
-  }
-};
-
-function render(r, max) {
-  const scores = r.scores || [];
-  const total = scores.reduce((s, x) => s + (Number(x.score) || 0), 0);
-  const totalMax = scores.reduce((s, x) => s + (Number(x.maxScore) || max), 0);
+function renderReport(a) {
+  const r = a.result, max = parseInt($('maxScore').value, 10) || 5;
+  const scores = r.scores || [], {t: total, m: totalMax} = totalOf(r);
 
   $('out').innerHTML = `
     <div class="mb-5 p-4 rounded-lg bg-slate-900 text-white flex items-baseline gap-2">
-      <span class="text-sm text-slate-300">${esc($('name').value || '지원자')} ${esc($('no').value)}</span>
+      <span class="text-sm text-slate-300">${esc(a.name)}</span>
       <span class="ml-auto text-sm text-slate-300">총점</span>
       <span class="text-2xl font-bold">${total}</span>
       <span class="text-sm text-slate-400">/ ${totalMax}</span>
@@ -188,32 +474,15 @@ function render(r, max) {
       }).join('')}
     </div>
 
-    ${list('강점', r.strengths, 'emerald')}
-    ${list('보완 / 면접 질문 제언', r.improvements, 'amber')}
+    ${bullets('강점', r.strengths, 'emerald')}
+    ${bullets('보완 / 면접 질문 제언', r.improvements, 'amber')}
 
     <h3 class="font-semibold text-slate-900 mb-2">종합 의견</h3>
     <p class="text-sm leading-relaxed bg-slate-50 border border-slate-200 rounded p-3">${esc(r.summary)}</p>`;
-
-  lastReport = [
-    `[평가 대상] ${$('name').value} ${$('no').value}`,
-    `[총점] ${total} / ${totalMax}`,
-    '',
-    '[항목별 점수]',
-    ...scores.map(s => `- ${s.category}: ${s.score}/${s.maxScore || max} — ${s.comment}`),
-    '',
-    '[강점]',
-    ...(r.strengths || []).map(x => `- ${x}`),
-    '',
-    '[보완 / 면접 질문 제언]',
-    ...(r.improvements || []).map(x => `- ${x}`),
-    '',
-    '[종합 의견]',
-    r.summary || ''
-  ].join('\n');
   $('copy').classList.remove('hidden');
 }
 
-function list(title, items, color) {
+function bullets(title, items, color) {
   if (!items?.length) return '';
   return `<h3 class="font-semibold text-slate-900 mb-2">${title}</h3>
     <ul class="space-y-1.5 mb-6">
@@ -222,22 +491,112 @@ function list(title, items, color) {
     </ul>`;
 }
 
-$('copy').onclick = async () => {
+function renderCompare() {
+  const done = applicants.filter(a => a.result);
+  $('compareBox').classList.toggle('hidden', done.length < 2);
+  if (done.length < 2) return;
+
+  const cats = (done[0].result.scores || []).map(s => s.category);
+  const rows = done.map(a => {
+    const by = {};
+    (a.result.scores || []).forEach(s => by[s.category] = Number(s.score) || 0);
+    return {a, by, ...totalOf(a.result)};
+  }).sort((x, y) => y.t - x.t);
+
+  $('compare').innerHTML = `<table class="w-full text-sm border-collapse">
+    <thead><tr class="bg-slate-100 text-slate-700">
+      <th class="text-left px-2 py-1.5 font-semibold">순위</th>
+      <th class="text-left px-2 py-1.5 font-semibold">지원자</th>
+      ${cats.map(c => `<th class="px-2 py-1.5 font-semibold text-center whitespace-nowrap">${esc(c)}</th>`).join('')}
+      <th class="px-2 py-1.5 font-semibold text-center">총점</th>
+    </tr></thead>
+    <tbody>${rows.map((r, i) => `
+      <tr class="border-b border-slate-100 hover:bg-indigo-50 cursor-pointer applicant" data-id="${r.a.id}">
+        <td class="px-2 py-1.5 text-slate-500">${i + 1}</td>
+        <td class="px-2 py-1.5 font-medium">${esc(r.a.name)}</td>
+        ${cats.map(c => `<td class="px-2 py-1.5 text-center">${r.by[c] ?? '-'}</td>`).join('')}
+        <td class="px-2 py-1.5 text-center font-bold text-indigo-700">${r.t}/${r.m}</td>
+      </tr>`).join('')}
+    </tbody></table>`;
+
+  $('compare').querySelectorAll('.applicant').forEach(tr => tr.onclick = () => select(tr.dataset.id));
+}
+
+/* ---------- 복사 ---------- */
+async function toClipboard(text) {
   try {
-    await navigator.clipboard.writeText(lastReport);
+    await navigator.clipboard.writeText(text);
   } catch {
     // ponytail: file:// 등 클립보드 API가 막힌 환경 대비
     const t = document.createElement('textarea');
-    t.value = lastReport;
-    document.body.appendChild(t);
-    t.select();
-    document.execCommand('copy');
-    t.remove();
+    t.value = text; document.body.appendChild(t); t.select();
+    document.execCommand('copy'); t.remove();
   }
-  $('copy').textContent = '복사됨!';
-  setTimeout(() => $('copy').textContent = '결과 복사하기', 1500);
+}
+function flash(btn, msg) {
+  const old = btn.textContent;
+  btn.textContent = msg;
+  setTimeout(() => btn.textContent = old, 1500);
+}
+
+$('copy').onclick = async () => {
+  const a = applicants.find(x => x.id === currentId);
+  if (!a?.result) return;
+  const r = a.result, max = parseInt($('maxScore').value, 10) || 5, {t, m} = totalOf(r);
+  await toClipboard([
+    `[평가 대상] ${a.name}`, `[총점] ${t} / ${m}`, '',
+    '[항목별 점수]',
+    ...(r.scores || []).map(s => `- ${s.category}: ${s.score}/${s.maxScore || max} — ${s.comment}`), '',
+    '[강점]', ...(r.strengths || []).map(x => `- ${x}`), '',
+    '[보완 / 면접 질문 제언]', ...(r.improvements || []).map(x => `- ${x}`), '',
+    '[종합 의견]', r.summary || ''
+  ].join('\n'));
+  flash($('copy'), '복사됨!');
 };
 
+$('copyCsv').onclick = async () => {
+  const done = applicants.filter(a => a.result);
+  const cats = (done[0].result.scores || []).map(s => s.category);
+  const q = v => `"${String(v).replace(/"/g, '""')}"`;
+  const rows = done.map(a => {
+    const by = {};
+    (a.result.scores || []).forEach(s => by[s.category] = Number(s.score) || 0);
+    const {t, m} = totalOf(a.result);
+    return {a, cells: cats.map(c => by[c] ?? ''), t, m};
+  }).sort((x, y) => y.t - x.t);
+  await toClipboard([
+    ['순위', '지원자', ...cats, '총점', '만점'].map(q).join(','),
+    ...rows.map((r, i) => [i + 1, r.a.name, ...r.cells, r.t, r.m].map(q).join(','))
+  ].join('\n'));
+  flash($('copyCsv'), '복사됨!');
+};
+
+/* ---------- 샘플 ---------- */
+$('sample').onclick = () => {
+  $('criteria').value = '1. 교직관 및 인성\n2. 전공 전문성\n3. 수업 및 학생 지도 능력\n4. 문제 해결력';
+  const SAMPLES = [
+    ['김유한', '920314-1234567', '010-2345-6789', 'yuhan.kim@example.ac.kr', '경기도 부천시 경인로 590', '1992년 3월 14일',
+     '수학교육 전공으로 학사·석사를 마쳤고, 석사 논문은 「중학교 함수 단원의 오개념 유형 분석」입니다. 지역아동센터에서 3년간 학습 부진 학생을 지도하며 진단 평가 후 개별 학습 계획을 세우는 방식을 익혔고, 담당 학생 12명 중 9명의 단원평가 성적이 한 학기 만에 20점 이상 올랐습니다. ○○중학교 기간제 교사로 1년간 2학년 수학을 담당했고 학급 담임으로 학교폭력 사안 1건을 부장 교사와 협의해 처리했습니다.'],
+    ['이서준', '880902-1765432', '010-8765-4321', 'sjlee@example.com', '서울특별시 노원구 동일로 1342', '1988년 9월 2일',
+     '10년간 사교육 현장에서 물리를 가르쳤고 수강생 누적 1,200명입니다. 자체 제작한 개념 정리 교재 3종을 출간했으며, 최근 3년간 담당 반의 내신 평균 등급이 지속적으로 상승했습니다. 공교육 경험은 교육실습 4주가 전부이나, 학생 개별 상담 기록을 데이터로 관리해 온 노하우를 학교 현장에 적용하고자 합니다.'],
+    ['박하늘', '950721-2345678', '010-1122-3344', 'skypark@example.net', '부산광역시 해운대구 센텀중앙로 79', '1995년 7월 21일',
+     '국어교육 전공, 교직 이수 후 곧바로 지원했습니다. 학부 시절 교내 글쓰기 센터에서 튜터로 활동하며 200여 건의 첨삭을 진행했습니다. 임용 준비 기간에 온라인 독서 토론 모임을 운영해 중고생 30명과 매주 토론을 진행했고, 토론 기록을 정리해 블로그에 연재했습니다. 정규 교단 경험은 없습니다.'],
+  ];
+  applicants = SAMPLES.map(([name, rrn, tel, mail, addr, birth, body]) => {
+    const a = {
+      id: 'a' + (++seq), name, file: `${name}_지원서.pdf`, result: null, error: '', status: 'pending',
+      raw: `[인적사항]\n성명: ${name} / 생년월일: ${birth}\n주민등록번호: ${rrn}\n연락처: ${tel} / 이메일: ${mail}\n주소: ${addr}\n\n[자기소개서 및 경력]\n${body}`
+    };
+    maskOne(a);
+    return a;
+  });
+  currentId = null;
+  renderList(); renderCompare();
+  select(applicants[0].id);
+  $('maskInfo').innerHTML = `샘플 지원자 3명 주입 · 자동 마스킹 완료. <b>목록에서 지원자를 눌러 본문을 확인</b>하세요.`;
+};
+
+/* ---------- 유틸 ---------- */
 function warn(msg) {
   $('warn').textContent = msg;
   $('warn').classList.toggle('hidden', !msg);
@@ -245,8 +604,18 @@ function warn(msg) {
 function esc(s) {
   return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 }
+
+/* ---------- 자체 점검 (콘솔) ---------- */
+(function selfCheck() {
+  const src = '성명: 김유한 주민 920314-1234567 폰 010-2345-6789 메일 a.b@c.ac.kr 생일 1992년 3월 14일 주소 경기도 부천시 경인로 590 / 경력 2024년 3월부터';
+  const a = {name: '김유한', raw: src};
+  maskOne(a);
+  const clean = !/\d{6}-\d{7}/.test(a.doc) && !/@/.test(a.doc) && !/010-\d{4}/.test(a.doc) && !/김유한/.test(a.doc);
+  const keepsCareer = a.doc.includes('2024년 3월부터');   // 연-월만 있는 경력은 살아야 함
+  const ok = clean && keepsCareer && residual(a.doc).length === 0;
+  console[ok ? 'log' : 'error']('마스킹 자체 점검:', ok ? 'PASS' : 'FAIL', '→', a.doc);
+})();
 </script>
 </body>
 </html>
-<!-- Tailwind 색상 안전목록 (emerald/amber 동적 클래스가 CDN JIT에서 잘리지 않도록):
-     text-emerald-600 text-amber-600 -->
+<!-- Tailwind 동적 클래스 안전목록: text-emerald-600 text-amber-600 -->
