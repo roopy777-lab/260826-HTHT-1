@@ -1,0 +1,252 @@
+<!-- Gemini API로 교원 임용지원서를 평가하는 단일 파일 웹 앱 -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemini 임용지원서 AI 평가 보조기</title>
+<script src="https://cdn.tailwindcss.com"></script>
+
+<body class="bg-slate-100 text-slate-800">
+
+<header class="bg-slate-900 text-white">
+  <div class="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center gap-3">
+    <h1 class="text-lg font-bold mr-auto">Gemini 임용지원서 AI 평가 보조기</h1>
+    <input id="apiKey" type="password" placeholder="Google Gemini API Key"
+           class="w-64 px-3 py-1.5 rounded bg-slate-800 border border-slate-700 text-sm placeholder-slate-500 focus:outline-none focus:border-indigo-400">
+    <button id="saveKey" class="px-3 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-sm font-medium">키 저장</button>
+    <span id="keyStatus" class="text-xs text-slate-400"></span>
+    <button id="sample" class="px-3 py-1.5 rounded border border-slate-600 hover:bg-slate-800 text-sm">샘플 데이터 채우기</button>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 py-6 grid lg:grid-cols-2 gap-6">
+
+  <!-- 입력 -->
+  <section class="space-y-4">
+    <div class="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
+      <h2 class="font-semibold text-slate-900">지원자 정보</h2>
+      <div class="grid grid-cols-2 gap-3">
+        <input id="name" placeholder="지원자 이름" class="px-3 py-2 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500">
+        <input id="no" placeholder="지원자 번호" class="px-3 py-2 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500">
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
+      <div class="flex items-center gap-3">
+        <h2 class="font-semibold text-slate-900 mr-auto">평가 기준</h2>
+        <label class="text-sm text-slate-600">항목별 만점</label>
+        <input id="maxScore" type="number" min="1" max="100" value="5" class="w-20 px-2 py-1 rounded border border-slate-300 text-sm">
+      </div>
+      <textarea id="criteria" rows="6" placeholder="1. 교직관 및 인성&#10;2. 전공 전문성&#10;3. 수업 및 학생 지도 능력&#10;4. 문제 해결력"
+                class="w-full px-3 py-2 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"></textarea>
+    </div>
+
+    <div class="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
+      <h2 class="font-semibold text-slate-900">지원서 내용</h2>
+      <textarea id="doc" rows="16" placeholder="자기소개서 및 제출 서류 텍스트를 붙여넣으세요."
+                class="w-full px-3 py-2 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"></textarea>
+      <p class="text-xs text-slate-500">* 입력된 지원서 데이터는 외부 서버에 저장되지 않고 브라우저 내에서만 처리됩니다.</p>
+    </div>
+
+    <button id="run" class="w-full py-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-400 text-white font-semibold">
+      AI 평가 실행
+    </button>
+    <p id="warn" class="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded p-2 hidden"></p>
+  </section>
+
+  <!-- 결과 -->
+  <section>
+    <div class="bg-white rounded-lg border border-slate-200 p-4 min-h-[300px]">
+      <div class="flex items-center mb-4">
+        <h2 class="font-semibold text-slate-900 mr-auto">평가 결과 리포트</h2>
+        <button id="copy" class="px-3 py-1.5 rounded border border-slate-300 hover:bg-slate-50 text-sm hidden">결과 복사하기</button>
+      </div>
+      <div id="out" class="text-sm text-slate-500">평가를 실행하면 결과가 여기에 표시됩니다.</div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+const MODEL = 'gemini-3.5-flash-lite';
+const $ = id => document.getElementById(id);
+let lastReport = '';
+
+// API 키
+$('apiKey').value = localStorage.getItem('geminiKey') || '';
+showKeyStatus();
+$('saveKey').onclick = () => {
+  localStorage.setItem('geminiKey', $('apiKey').value.trim());
+  showKeyStatus();
+};
+function showKeyStatus() {
+  const ok = !!$('apiKey').value.trim();
+  $('keyStatus').textContent = ok ? '● 키 설정됨' : '● 키 미설정';
+  $('keyStatus').className = 'text-xs ' + (ok ? 'text-emerald-400' : 'text-rose-400');
+}
+
+$('sample').onclick = () => {
+  $('name').value = '김유한';
+  $('no').value = '2026-041';
+  $('criteria').value = '1. 교직관 및 인성\n2. 전공 전문성\n3. 수업 및 학생 지도 능력\n4. 문제 해결력';
+  $('doc').value = `[자기소개서]
+저는 학생 한 명 한 명의 성장 속도가 다르다는 전제에서 수업을 설계해 왔습니다. 사범대학 재학 중 3년간 지역아동센터에서 수학 학습 부진 학생을 지도하며, 진단 평가 후 개별 학습 계획을 세우는 방식을 익혔습니다. 담당 학생 12명 중 9명이 한 학기 만에 단원평가 성적이 20점 이상 올랐습니다.
+
+[전공 및 연구]
+수학교육 전공으로 학사·석사를 마쳤고, 석사 논문 주제는 '중학교 함수 단원에서의 오개념 유형 분석'입니다. 학회지에 1편을 게재했으며, GeoGebra를 활용한 시각화 자료를 직접 제작해 수업에 적용했습니다.
+
+[교육 실습 및 경력]
+2024년 3월~2025년 2월 ○○중학교 기간제 교사로 근무하며 2학년 수학을 담당했습니다. 학급 담임을 맡아 학교폭력 사안 1건을 담당 부장과 협의해 처리한 경험이 있습니다.
+
+[지원 동기]
+공교육 안에서 수학을 포기하는 학생을 줄이는 것이 제 목표입니다.`;
+};
+
+$('run').onclick = async () => {
+  const key = $('apiKey').value.trim();
+  const criteria = $('criteria').value.trim();
+  const doc = $('doc').value.trim();
+
+  if (!key) return warn('API Key를 입력하고 저장해 주세요. 키가 없으면 분석을 실행할 수 없습니다.');
+  if (!criteria) return warn('평가 기준을 입력해 주세요.');
+  if (!doc) return warn('지원서 내용을 입력해 주세요.');
+  warn('');
+
+  const max = parseInt($('maxScore').value, 10) || 5;
+  const prompt = `너는 엄격하고 공정한 교원 임용 심사위원이다. 아래 제시된 지원자의 지원서 내용을 바탕으로 평가 기준에 따라 상세히 분석하라.
+
+[평가 기준]
+${criteria}
+
+[지원서 내용]
+${doc}
+
+반드시 다음 JSON 형식으로만 답변하라:
+{
+  "scores": [
+    {"category": "항목명", "score": 숫자점수, "maxScore": ${max}, "comment": "평가 근거 1문장"}
+  ],
+  "strengths": ["강점1", "강점2", "강점3"],
+  "improvements": ["보완점 및 면접 질문 제안 1", "보완점 및 면접 질문 제안 2"],
+  "summary": "종합 심사 소견"
+}`;
+
+  $('run').disabled = true;
+  $('copy').classList.add('hidden');
+  $('out').innerHTML = `<div class="flex items-center gap-3 text-slate-600 py-10 justify-center">
+    <span class="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></span>
+    AI가 지원서를 분석하고 있습니다...</div>`;
+
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        contents: [{parts: [{text: prompt}]}],
+        generationConfig: {temperature: 0.3, responseMimeType: 'application/json'}
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error('응답 본문이 비어 있습니다. (안전 필터 차단 또는 응답 중단)');
+    render(JSON.parse(text.replace(/^```(?:json)?|```$/g, '').trim()), max);
+  } catch (e) {
+    $('out').innerHTML = `<div class="text-rose-700 bg-rose-50 border border-rose-200 rounded p-3 text-sm">
+      오류: ${esc(e.message)}</div>`;
+  } finally {
+    $('run').disabled = false;
+  }
+};
+
+function render(r, max) {
+  const scores = r.scores || [];
+  const total = scores.reduce((s, x) => s + (Number(x.score) || 0), 0);
+  const totalMax = scores.reduce((s, x) => s + (Number(x.maxScore) || max), 0);
+
+  $('out').innerHTML = `
+    <div class="mb-5 p-4 rounded-lg bg-slate-900 text-white flex items-baseline gap-2">
+      <span class="text-sm text-slate-300">${esc($('name').value || '지원자')} ${esc($('no').value)}</span>
+      <span class="ml-auto text-sm text-slate-300">총점</span>
+      <span class="text-2xl font-bold">${total}</span>
+      <span class="text-sm text-slate-400">/ ${totalMax}</span>
+    </div>
+
+    <h3 class="font-semibold text-slate-900 mb-2">항목별 점수 및 평어</h3>
+    <div class="space-y-3 mb-6">
+      ${scores.map(s => {
+        const m = Number(s.maxScore) || max, v = Number(s.score) || 0;
+        return `<div>
+          <div class="flex justify-between text-sm mb-1">
+            <span class="font-medium">${esc(s.category)}</span>
+            <span class="text-indigo-700 font-semibold">${v} / ${m}</span>
+          </div>
+          <div class="h-2 bg-slate-200 rounded-full overflow-hidden">
+            <div class="h-full bg-indigo-600 rounded-full" style="width:${Math.min(100, v / m * 100)}%"></div>
+          </div>
+          <p class="text-xs text-slate-600 mt-1">${esc(s.comment)}</p>
+        </div>`;
+      }).join('')}
+    </div>
+
+    ${list('강점', r.strengths, 'emerald')}
+    ${list('보완 / 면접 질문 제언', r.improvements, 'amber')}
+
+    <h3 class="font-semibold text-slate-900 mb-2">종합 의견</h3>
+    <p class="text-sm leading-relaxed bg-slate-50 border border-slate-200 rounded p-3">${esc(r.summary)}</p>`;
+
+  lastReport = [
+    `[평가 대상] ${$('name').value} ${$('no').value}`,
+    `[총점] ${total} / ${totalMax}`,
+    '',
+    '[항목별 점수]',
+    ...scores.map(s => `- ${s.category}: ${s.score}/${s.maxScore || max} — ${s.comment}`),
+    '',
+    '[강점]',
+    ...(r.strengths || []).map(x => `- ${x}`),
+    '',
+    '[보완 / 면접 질문 제언]',
+    ...(r.improvements || []).map(x => `- ${x}`),
+    '',
+    '[종합 의견]',
+    r.summary || ''
+  ].join('\n');
+  $('copy').classList.remove('hidden');
+}
+
+function list(title, items, color) {
+  if (!items?.length) return '';
+  return `<h3 class="font-semibold text-slate-900 mb-2">${title}</h3>
+    <ul class="space-y-1.5 mb-6">
+      ${items.map(x => `<li class="text-sm flex gap-2">
+        <span class="text-${color}-600 font-bold">•</span><span>${esc(x)}</span></li>`).join('')}
+    </ul>`;
+}
+
+$('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(lastReport);
+  } catch {
+    // ponytail: file:// 등 클립보드 API가 막힌 환경 대비
+    const t = document.createElement('textarea');
+    t.value = lastReport;
+    document.body.appendChild(t);
+    t.select();
+    document.execCommand('copy');
+    t.remove();
+  }
+  $('copy').textContent = '복사됨!';
+  setTimeout(() => $('copy').textContent = '결과 복사하기', 1500);
+};
+
+function warn(msg) {
+  $('warn').textContent = msg;
+  $('warn').classList.toggle('hidden', !msg);
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+</script>
+</body>
+</html>
+<!-- Tailwind 색상 안전목록 (emerald/amber 동적 클래스가 CDN JIT에서 잘리지 않도록):
+     text-emerald-600 text-amber-600 -->
